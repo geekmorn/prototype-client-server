@@ -44,19 +44,30 @@ services:
         condition: service_healthy
     ports:
       - "${BACKEND_PORT:-8000}:${BACKEND_PORT:-8000}"
-    command: ["/bin/sh", "-c", "python -m app.utils.wait_for_db && python run_migrations.py && uvicorn app.main:app --host ${BACKEND_HOST:-0.0.0.0} --port ${BACKEND_PORT:-8000}"]
+    command: ["/bin/sh", "-c", "python -m app.utils.wait_for_db && python run_migrations.py && uvicorn app.main:app --host ${BACKEND_HOST:-0.0.0.0} --port ${BACKEND_PORT:-8000} --proxy-headers --forwarded-allow-ips=*"]
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:${BACKEND_PORT:-8000}}
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-/api}
     container_name: fastproto-frontend
     ports:
       - "3000:80"
     depends_on:
       - backend
+  
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: fastproto-cloudflared
+    depends_on:
+      - frontend
+    restart: always
+    # Share network namespace with the frontend so 'http://localhost:3000' in
+    # Cloudflare Tunnel dashboard config points to the frontend container
+    network_mode: "service:frontend"
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TOKEN}
 
 volumes:
   db_data:
